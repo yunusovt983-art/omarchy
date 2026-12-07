@@ -913,6 +913,16 @@ chmod +x "$TMPDIR/omarchy-partial-meta-test"
 } >"$TMPDIR/omarchy-body-metadata-test"
 chmod +x "$TMPDIR/omarchy-body-metadata-test"
 
+make_tmpdir EMPTY_ROUTER_DIR
+mkdir -p "$EMPTY_ROUTER_DIR/bin"
+cp "$CLI" "$EMPTY_ROUTER_DIR/bin/omarchy"
+chmod +x "$EMPTY_ROUTER_DIR/bin/omarchy"
+status=0
+OMARCHY_SYSTEM_BIN_DIR="" "$EMPTY_ROUTER_DIR/bin/omarchy" commands --check >"$EMPTY_ROUTER_DIR/out" 2>&1 || status=$?
+(( status != 0 )) || fail "commands --check fails when it finds no commands"
+grep -q "found no commands" "$EMPTY_ROUTER_DIR/out" || fail "a missing command set is named" "$(cat "$EMPTY_ROUTER_DIR/out")"
+pass "commands --check fails instead of passing on an empty command set"
+
 "$TMPDIR/omarchy" commands --all --json | jq -e '.commands[] | select(.route == "omarchy weird test" and .summary == "Survives malformed metadata comments")' >/dev/null
 pass "unknown metadata values are non-fatal"
 

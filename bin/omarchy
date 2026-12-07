@@ -1119,6 +1119,14 @@ show_commands_check() {
   local key=""
   local error=""
 
+  # Zero commands means the reader, not the tree, is broken: no bin directory
+  # has commands, or awk and the fallback both failed. Passing here used to
+  # report a green check on a router that could not route.
+  if (( ${#COMMAND_KEYS[@]} == 0 )); then
+    echo "Command metadata check found no commands under ${OMARCHY_BIN_DIR}" >&2
+    return 1
+  fi
+
   for collision in "${ROUTE_COLLISIONS[@]}"; do
     echo "Route collision: $collision" >&2
     failures=$((failures + 1))
