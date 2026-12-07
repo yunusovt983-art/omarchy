@@ -171,6 +171,8 @@ logo.{txt,svg}, icon.{txt,png}  ──► omarchy-settings    /usr/share/omarchy
 
 The hardware-conditional `force-igpu`, `omarchy-intel-lpmd-wake-boost`, and `keyboard-backlight` sources also live under `default/systemd/system-sleep/`, but their setup commands publish root-owned copies only on machines that need them; they are not installed by `omarchy-settings`.
 
+`version` names the branch the tree was cut from, not the release tag: the `v4.6.0` tag itself carries `4.0.0.alpha`. `omarchy-version` reports the installed package's version, or `dev (<hash>)` for a checkout, and never reads this file, so the two can differ without either being wrong.
+
 ### Platform root
 
 A platform's runtime package (omarchy-mac on Apple Silicon, say) adds its desktop files under a fixed root that only the one installed platform package owns. Omarchy ships nothing there, and a missing root or file means no platform additions. No environment variable moves it; tests reach fixtures through test-only seams, never through a desktop session's environment.
