@@ -70,6 +70,7 @@ pass "main help does not show group counts"
 
 output=$("$CLI" commands)
 assert_output_contains "commands lists documented commands" "$output" "omarchy theme set <theme-name>"
+assert_output_contains "commands marks commands that require sudo" "$output" "(requires sudo)"
 
 row=$(grep -m1 '^  omarchy theme set <theme-name> ' <<<"$output")
 if [[ $row =~ ^("  omarchy theme set <theme-name>"[ ]+) ]] && (( ${#BASH_REMATCH[1]} <= 52 )); then
@@ -77,6 +78,9 @@ if [[ $row =~ ^("  omarchy theme set <theme-name>"[ ]+) ]] && (( ${#BASH_REMATCH
 else
   fail "commands pads the usage column to at most 48 characters"
 fi
+
+output=$("$CLI" channel set --help)
+assert_output_contains "a command that requires sudo says so in its help" "$output" "Requires sudo."
 
 make_tmpdir CLI_META_DIR
 commands_json_file="$CLI_META_DIR/commands.json"
@@ -95,6 +99,27 @@ pass "JSON uses binary/routes and omits legacy/usage/extra metadata"
 
 "$CLI" commands --check >/dev/null
 pass "commands --check passes"
+
+# A POSIX awk (macOS one-true-awk, mawk, busybox) rejects the batch reader's
+# three-argument match() and its BEGINFILE/ENDFILE, so the router must fall
+# back to register_command's bash parser. Point OMARCHY_AWK at a shim that
+# refuses the probe to exercise that path on a gawk machine too.
+make_tmpdir AWK_FALLBACK_DIR
+awk_shim="$AWK_FALLBACK_DIR/awk"
+awk_calls="$AWK_FALLBACK_DIR/calls"
+cat >"$awk_shim" <<EOF
+#!/bin/bash
+printf 'x' >>"$awk_calls"
+exit 1
+EOF
+chmod +x "$awk_shim"
+executable_commands=$(find "$ROOT/bin" -maxdepth 1 -name 'omarchy-*' -perm -u+x | wc -l | tr -d ' ')
+fallback_check=$(OMARCHY_AWK="$awk_shim" "$CLI" commands --check)
+[[ -s $awk_calls ]] || fail "the metadata probe runs the configured awk"
+assert_output_contains "commands --check falls back to the bash parser without gawk" "$fallback_check" "($executable_commands commands)"
+fallback_json=$(OMARCHY_AWK="$awk_shim" "$CLI" commands --all --json)
+jq -e --argjson expected "$executable_commands" '(.commands | length) == $expected' <<<"$fallback_json" >/dev/null
+pass "the fallback registers every executable command"
 
 "$CLI" commands --all >/dev/null
 pass "commands --all does not crash"
@@ -793,6 +818,24 @@ for binary in \
   [[ -x $ROOT/bin/$binary ]] || fail "binary is executable: $binary"
   pass "binary is executable: $binary"
 done
+
+# A command committed without its executable bit stays invisible to the router
+# (collect_command_files wants -x) while its file still looks like a command:
+# `commands --check` cannot see it because it only ever registers executables.
+# Menu actions call these files by name, so the bit is part of being a command.
+ROOT="$ROOT" python3 - <<'PY' || exit 1
+import os, sys
+
+bin_dir = os.path.join(os.environ['ROOT'], 'bin')
+missing = [name for name in sorted(os.listdir(bin_dir))
+           if name.startswith('omarchy-')
+           and os.path.isfile(os.path.join(bin_dir, name))
+           and not os.access(os.path.join(bin_dir, name), os.X_OK)]
+if missing:
+  print('not ok - every bin/omarchy-* command is executable: ' + ', '.join(missing), file=sys.stderr)
+  sys.exit(1)
+PY
+pass "every bin/omarchy-* command is executable"
 
 ROOT="$ROOT" python3 - <<'PY' || exit 1
 import os, re, sys

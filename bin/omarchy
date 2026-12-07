@@ -11,6 +11,26 @@ if [[ -n $OMARCHY_SYSTEM_BIN_DIR && -d $OMARCHY_SYSTEM_BIN_DIR && ! $OMARCHY_SYS
   OMARCHY_BIN_DIRS+=("$OMARCHY_SYSTEM_BIN_DIR")
 fi
 METADATA_SCAN_LIMIT=80
+# The batch metadata reader below is gawk: BEGINFILE/ENDFILE, nextfile and the
+# three-argument match() are all gawk extensions. POSIX awk (macOS's one-true-awk,
+# mawk, busybox) rejects the third argument and prints nothing, which used to
+# make `commands --check` report "passed (0 commands)" on a working router.
+# Without that support every file goes through register_command's bash parser
+# instead: slower, but the same records. Tests point OMARCHY_AWK at a shim that
+# rejects the probe to exercise this path on a gawk machine.
+COMMAND_METADATA_AWK="${OMARCHY_AWK:-awk}"
+COMMAND_METADATA_AWK_SUPPORT=""
+
+command_metadata_awk_supported() {
+  if [[ -z $COMMAND_METADATA_AWK_SUPPORT ]]; then
+    if "$COMMAND_METADATA_AWK" 'BEGIN { if (match("omarchy", /omarchy/, found)) exit 0; exit 1 }' >/dev/null 2>&1; then
+      COMMAND_METADATA_AWK_SUPPORT="yes"
+    else
+      COMMAND_METADATA_AWK_SUPPORT="no"
+    fi
+  fi
+  [[ $COMMAND_METADATA_AWK_SUPPORT == "yes" ]]
+}
 
 COMMAND_KEYS=()
 ROUTE_COLLISIONS=()
@@ -382,6 +402,14 @@ register_command_files() {
     return 0
   fi
 
+  if ! command_metadata_awk_supported; then
+    local fallback_file
+    for fallback_file in "$@"; do
+      register_command "$fallback_file"
+    done
+    return 0
+  fi
+
   local key route fallback_route group name summary usage args subcommands_raw
   local examples aliases requires_sudo hidden has_summary metadata_errors
   local subcommands sub_entry alias_route
@@ -440,7 +468,7 @@ register_command_files() {
       COMMAND_ALIASES["$key"]="$aliases"
     fi
   done < <(
-    awk -v limit="$METADATA_SCAN_LIMIT" '
+    "$COMMAND_METADATA_AWK" -v limit="$METADATA_SCAN_LIMIT" '
       function append_err(msg) {
         metadata_errors = (metadata_errors == "" ? msg : metadata_errors "|" msg)
       }
@@ -834,13 +862,18 @@ append_command_rows() {
   local route="$3"
   local subcommand_args=""
   local subcommand_summary=""
+  local summary=""
+  local sudo_marker=""
+
+  [[ ${COMMAND_REQUIRES_SUDO[$key]} == "true" ]] && sudo_marker=" (requires sudo)"
 
   if [[ -n ${COMMAND_SUBCOMMANDS[$key]} ]]; then
     while IFS=$'\t' read -r subcommand_args subcommand_summary; do
-      command_rows_ref+="$route $subcommand_args"$'\t'"$subcommand_summary"$'\n'
+      command_rows_ref+="$route $subcommand_args"$'\t'"$subcommand_summary$sudo_marker"$'\n'
     done <<<"${COMMAND_SUBCOMMANDS[$key]}"
   else
-    command_rows_ref+="$route${COMMAND_ARGS[$key]:+ ${COMMAND_ARGS[$key]}}"$'\t'"${COMMAND_SUMMARY[$key]}"$'\n'
+    summary="${COMMAND_SUMMARY[$key]}$sudo_marker"
+    command_rows_ref+="$route${COMMAND_ARGS[$key]:+ ${COMMAND_ARGS[$key]}}"$'\t'"$summary"$'\n'
   fi
 }
 
@@ -1269,6 +1302,11 @@ show_command_help() {
   fi
   echo ""
   echo "${COMMAND_SUMMARY[$key]}"
+
+  if [[ ${COMMAND_REQUIRES_SUDO[$key]} == "true" && -z ${COMMAND_SUBCOMMANDS[$key]} ]]; then
+    echo ""
+    echo "Requires sudo."
+  fi
 
   if [[ -z ${COMMAND_SUBCOMMANDS[$key]} && -n $args ]]; then
     echo ""
