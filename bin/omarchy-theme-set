@@ -17,6 +17,7 @@ THEME_BACKGROUND_STATE_PATH="$HOME/.local/state/omarchy/theme-backgrounds"
 BACKGROUND_TRANSITION_CACHE="$HOME/.cache/omarchy/background-transitions"
 THEME_SET_LOCK="${XDG_RUNTIME_DIR:-/tmp}/omarchy-theme-set.lock"
 THEME_SET_LOG="$HOME/.local/state/omarchy/theme-set.log"
+THEME_SET_ERRORS="$HOME/.local/state/omarchy/theme-set.errors"
 THEME_RETINT_LOCK="${XDG_RUNTIME_DIR:-/tmp}/omarchy-theme-set-retint.lock"
 THEME_GENERATION_PATH="$HOME/.local/state/omarchy/current/theme.generation"
 USER_THEMES_PATH="$HOME/.config/omarchy/themes"
@@ -58,13 +59,17 @@ run_parallel() {
 
 # A retint that fails leaves one app on the old colours while the rest of the
 # desktop moved on. The switch itself still succeeded, so this never changes
-# the exit status. Name the command on stderr, and when that is the log a
-# detached run writes, in a notification too, since nobody is watching it.
+# the exit status unless OMARCHY_THEME_STRICT=1 asks for the failure to be the
+# result. Name the command on stderr, when that is the log a detached run
+# writes, in a notification too, and always in a file a caller or an indicator
+# can read after the fact.
 report_failed_theme_commands() {
   local detached="$1"
 
   (( ${#FAILED_THEME_COMMANDS[@]} > 0 )) || return 0
 
+  mkdir -p "${THEME_SET_ERRORS%/*}"
+  printf '%s\n' "${FAILED_THEME_COMMANDS[@]}" >"$THEME_SET_ERRORS"
   echo "Theme retint failed: ${FAILED_THEME_COMMANDS[*]}" >&2
   if [[ $detached == "detached" ]]; then
     omarchy-notification-send -u normal "$(omarchy-i18n theme.notAppliedEverywhere)" \
@@ -607,6 +612,8 @@ apply_other_theme_commands() {
   local current=false
   if theme_still_current; then
     current=true
+    # This batch owns the theme, so a previous batch's failure list is stale.
+    rm -f "$THEME_SET_ERRORS"
   fi
 
   # The log starts over with each batch that retints, and a superseded one
@@ -647,7 +654,7 @@ if [[ $THEME_HEADLESS != "1" ]]; then
   # output in the log. One typed in a terminal waits for everything, so the
   # browser policy can ask for a sudo password there, and so does a caller
   # that sets OMARCHY_THEME_WAIT=1 because it reads those app configs next.
-  if [[ -t 0 || ${OMARCHY_THEME_WAIT:-} == "1" ]]; then
+  if [[ -t 0 || ${OMARCHY_THEME_WAIT:-} == "1" || ${OMARCHY_THEME_STRICT:-} == "1" ]]; then
     apply_other_theme_commands
   else
     mkdir -p "${THEME_SET_LOG%/*}"
@@ -656,4 +663,10 @@ if [[ $THEME_HEADLESS != "1" ]]; then
 
   # Mirror the theme to herdr machines. SSH can take a while, so this never holds up the theme change.
   setsid omarchy-theme-set-herdr-machines >>"$HOME/.local/state/omarchy/theme-set-herdr-machines.log" 2>&1 </dev/null &
+fi
+
+# A caller that has to know whether every app moved asks for the strict result:
+# the theme is applied, but the switch reports that some retint failed.
+if [[ ${OMARCHY_THEME_STRICT:-} == "1" ]] && (( ${#FAILED_THEME_COMMANDS[@]} > 0 )); then
+  exit 1
 fi

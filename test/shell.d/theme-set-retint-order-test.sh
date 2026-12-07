@@ -182,6 +182,24 @@ grep -q 'Theme retint failed: omarchy-theme-set-vscode' "$test_tmp/stderr" || fa
 ! grep -q '^notify: ' "$log" || fail "a waited-for failure is not also a notification"
 pass "OMARCHY_THEME_WAIT=1 waits for every retint and reports failures on stderr"
 
+# A caller that has to know whether every app moved asks for the strict result:
+# the theme is applied, but the switch reports the failed retint.
+rm -f "$test_tmp/release"
+(sleep 0.3; touch "$test_tmp/release") &
+status=0
+HOME="$home" OMARCHY_PATH="$ROOT" PATH="$commands:$ROOT/bin:$PATH" XDG_RUNTIME_DIR="$test_tmp" \
+  TEST_LOG="$log" TEST_TMP="$test_tmp" TEST_STATE="$state" TEST_ROOT="$ROOT" \
+  OMARCHY_THEME_STRICT=1 OMARCHY_THEME_SKIP_BACKGROUND=1 \
+  /bin/bash "$ROOT/bin/omarchy-theme-set" beta </dev/null >"$test_tmp/stdout" 2>"$test_tmp/stderr" ||
+  status=$?
+wait
+(( status == 1 )) || fail "OMARCHY_THEME_STRICT=1 fails when a retint fails" "status $status: $(cat "$test_tmp/stderr")"
+grep -qx 'omarchy-theme-set-vscode' "$home/.local/state/omarchy/theme-set.errors" ||
+  fail "a failed retint is recorded for later readers" "$(cat "$home/.local/state/omarchy/theme-set.errors" 2>/dev/null)"
+grep -q 'Theme retint failed: omarchy-theme-set-vscode' "$test_tmp/stderr" ||
+  fail "a strict failure is named on stderr"
+pass "OMARCHY_THEME_STRICT=1 reports a failed retint in its exit status"
+
 # Alpha's browser retint is slow. Beta, picked meanwhile, must not finish first
 # and then be overwritten by alpha's late write.
 rm -f "$test_tmp/release" "$test_tmp/held"
