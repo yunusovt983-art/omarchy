@@ -46,9 +46,10 @@ run_update() {
   local platform=$1 lifecycle=$2
   reset_boundary
   rm -f "$tmp/boot-ran"
+  rm -f "$SUDO_TEST_HOME/.local/state/omarchy/done/first-update"
   /usr/bin/cp "$tmp/$platform/bin/uname" "$SUDO_TEST_ROOT/bin/uname"
   status=0
-  OMARCHY_PROC_ROOT="$tmp/$platform/proc" OMARCHY_LIFECYCLE_ROOT="$lifecycle" \
+  HOME="$SUDO_TEST_HOME" OMARCHY_PROC_ROOT="$tmp/$platform/proc" OMARCHY_LIFECYCLE_ROOT="$lifecycle" \
     "$SUDO_TEST_ROOT/bin/omarchy-update" -y >"$tmp/out" 2>"$tmp/err" || status=$?
 }
 
@@ -84,6 +85,8 @@ aur=$(at 'step:omarchy-update-aur-pkgs') verify=$(at 'sudo omarchy-lifecycle-dis
 ! grep -q '^sudo -k$' "$SUDO_TEST_LOG" ||
   fail "apple: verification shares the update's authorization" "$(cat "$SUDO_TEST_LOG")"
 reboot_offered || fail "apple: a verified update offers the reboot"
+[[ -e $SUDO_TEST_HOME/.local/state/omarchy/done/first-update ]] ||
+  fail "apple: a verified update marks the first update"
 pass "apple: verify runs as root through the boot package, and a verified update offers the reboot"
 
 # omarchy-update-boot takes no operation, so a caller still asking for a
@@ -103,6 +106,8 @@ grep -q '^step:omarchy-update-stay-awake stop' "$SUDO_TEST_LOG" ||
 grep -q 'the boot files do not match' "$tmp/err" && grep -q 'The update is not finished' "$tmp/err" ||
   fail "apple: a failed verification says why, and that the update is not finished" "$(cat "$tmp/err")"
 ! grep -q 'Something went wrong during the update' "$tmp/out" "$tmp/err" || fail "apple: a failed verification is not reported as a crash"
+[[ ! -e $SUDO_TEST_HOME/.local/state/omarchy/done/first-update ]] ||
+  fail "apple: a failed verification does not mark the first update"
 pass "apple: a failed verification fails the update, explained, with no reboot offered"
 
 # A Mac without the boot package at all predates it: the update warns that its

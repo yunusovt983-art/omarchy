@@ -123,12 +123,6 @@ if [[ ${1:-} == "-y" ]] || omarchy-update-confirm; then
 
   omarchy-update-analyze-logs "$update_log_start"
 
-  # The dev checkout was fast-forwarded and the full upgrade went through, so
-  # there is no Omarchy update left to show. Rechecking would download every
-  # sync database again and refetch the checkout only to hear the same.
-  omarchy-done mark first-update
-  omarchy-shell -q omarchy.system-update clear
-
   # Service restart helpers can need sudo. The reboot-only phase below
   # performs no privileged work.
   omarchy-update-restart --services-only
@@ -172,6 +166,13 @@ if [[ ${1:-} == "-y" ]] || omarchy-update-confirm; then
   fi
 
   if (( boot_verified )); then
+    # The dev checkout was fast-forwarded and the full upgrade went through, so
+    # there is no Omarchy update left to show. Rechecking would download every
+    # sync database again and refetch the checkout only to hear the same. The
+    # marker and the indicator move only now: a failed boot check leaves the
+    # update unfinished, and an unfinished update must not read as done.
+    omarchy-done mark first-update
+    omarchy-shell -q omarchy.system-update clear
     "$OMARCHY_PATH/bin/omarchy-update-restart" --reboot-only
   else
     echo -e "\e[31m\n$(omarchy-i18n update.bootUnverified "omarchy update")\e[0m" >&2
